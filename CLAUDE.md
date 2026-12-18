@@ -32,6 +32,11 @@ UNICLI_PROJECT=src/UniCli.Unity .build/unicli commands --json
 UNICLI_PROJECT=src/UniCli.Unity .build/unicli exec Editor.Status --json
 UNICLI_PROJECT=src/UniCli.Unity .build/unicli exec Compile --json
 
+# Keep the Editor ticking in the background (opt-in) / play mode Run In Background
+UNICLI_PROJECT=src/UniCli.Unity .build/unicli exec Editor.SetAutoTick --json
+UNICLI_PROJECT=src/UniCli.Unity .build/unicli exec Editor.SetAutoTick '{"enabled":false}' --json
+UNICLI_PROJECT=src/UniCli.Unity .build/unicli exec PlayMode.Enter '{"runInBackground":false}' --json
+
 # GameObject operations
 UNICLI_PROJECT=src/UniCli.Unity .build/unicli exec GameObject.Create '{"name":"TestObject"}' --json
 UNICLI_PROJECT=src/UniCli.Unity .build/unicli exec GameObject.Create '{"name":"Child","parent":"TestObject"}' --json

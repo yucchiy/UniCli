@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UniCli.Protocol;
+using UniCli.Server.Editor.Background;
 using UnityEditor;
 using UnityEditor.TestTools.TestRunner.Api;
 using UnityEngine;
@@ -139,6 +140,7 @@ namespace UniCli.Server.Editor.Handlers
     {
         static PlayModeTestRunRecorder()
         {
+            AutoTick.PlayModeTestRunInProgress = () => PlayModeTestRunStore.instance.Current.Status == PlayModeTestRunStatus.Running;
             ScriptableObject.CreateInstance<TestRunnerApi>().RegisterCallbacks(new Callbacks());
         }
 

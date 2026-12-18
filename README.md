@@ -198,6 +198,21 @@ These options can be combined with any `exec` command:
 
 By default, when the server is not responding (e.g., after an assembly reload), the CLI automatically brings Unity Editor to the foreground using a PID file (`Library/UniCli/server.pid`) and restores focus to the original application once the command completes on macOS and Windows. Linux currently skips foreground activation. Use `--no-focus` to disable this behavior, or set the `UNICLI_FOCUS` environment variable to `0` or `false` to disable it globally.
 
+#### Editor in the background
+
+UniCli does not change the project's **Run In Background** player setting. When the Editor is not the frontmost application, Unity throttles its update loop to about 10 Hz, so each command waits up to about 100 ms before it starts.
+
+- `unicli exec Editor.SetAutoTick` (opt-in) keeps the Editor ticking at a fixed interval (16 ms by default) while it is in the background, and flushes `EditorApplication.delayCall`. The setting lasts until the Editor quits. Test runs keep the Editor ticking whether or not it is enabled.
+- `unicli exec PlayMode.Enter` sets Run In Background to `true` for that play session only, so the game keeps running while the Editor is in the background, and restores the project value when play mode ends. Pass `'{"runInBackground":false}'` to keep the project value, for example to receive `OnApplicationPause` when the Editor loses focus. The project value is restored before `ProjectSettings.asset` is saved and before a player build.
+- `unicli exec Editor.Status` reports `isApplicationActive`, `runInBackground`, `autoTick`, and `autoTickIntervalMs`.
+
+```bash
+unicli exec Editor.SetAutoTick                        # on, 16 ms
+unicli exec Editor.SetAutoTick '{"intervalMs":33}'
+unicli exec Editor.SetAutoTick '{"enabled":false}'
+unicli exec PlayMode.Enter '{"runInBackground":false}'
+```
+
 ### Examples
 
 ```bash
@@ -486,7 +501,8 @@ The following commands are built in. Run `unicli commands` to see this list from
 | Command | Description |
 |---|---|
 | `Compile` | Compile scripts and return results |
-| `Editor.Status` | Get EditorApplication, EditorSceneManager, SceneManager, and PrefabStageUtility status |
+| `Editor.Status` | Get EditorApplication, EditorSceneManager, SceneManager, and PrefabStageUtility status, plus focus, Run In Background, and auto-tick state |
+| `Editor.SetAutoTick` | Keep the Editor ticking while it is in the background (opt-in, lasts until the Editor quits) |
 | `Eval` | Compile and execute C# code dynamically |
 
 ### Console
@@ -500,7 +516,7 @@ The following commands are built in. Run `unicli commands` to see this list from
 
 | Command | Description |
 |---|---|
-| `PlayMode.Enter` | Enter play mode |
+| `PlayMode.Enter` | Enter play mode (sets Run In Background for the session unless `runInBackground` is `false`) |
 | `PlayMode.Exit` | Exit play mode |
 | `PlayMode.Pause` | Toggle pause |
 | `PlayMode.Step` | Advance one frame in play mode |
