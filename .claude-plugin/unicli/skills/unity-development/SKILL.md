@@ -147,7 +147,7 @@ unicli eval 'PlayerSettings.companyName = "MyCompany";' --json
 
 **Dynamic C# code execution (Eval):**
 
-`unicli eval` compiles and executes arbitrary C# code in the Unity Editor context. Use shell heredocs for multi-line code:
+`unicli eval` compiles and executes arbitrary C# code in the Unity Editor context with a bundled Roslyn, so write C# 9 or older syntax (no file-scoped namespaces, raw string literals or `required` members). Use shell heredocs for multi-line code:
 
 ```bash
 unicli eval 'return Application.unityVersion;' --json

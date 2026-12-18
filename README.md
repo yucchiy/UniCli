@@ -323,7 +323,7 @@ See [Built-in Commands](#built-in-commands) for the full list of available comma
 
 ## Dynamic Code Execution (Eval)
 
-`unicli eval` compiles and executes arbitrary C# code in the Unity Editor context using `AssemblyBuilder`.
+`unicli eval` compiles and executes arbitrary C# code in the Unity Editor context. The code is compiled in memory with a copy of Roslyn bundled in the server package (Roslyn 3.11, C# 9), so it works the same on Unity 2022.3 through 7000, including Unity 7000's MSBuild compilation pipeline where `AssemblyBuilder` is unavailable.
 Code has full access to Unity APIs (`UnityEngine`, `UnityEditor`) as well as any packages and libraries referenced by the project.
 
 Avoid APIs that show modal dialogs or file panels (`EditorUtility.DisplayDialog`, `EditorUtility.OpenFilePanel`, `EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo`, ...): they block the editor main loop, so the CLI keeps waiting until someone closes the dialog in the Editor.

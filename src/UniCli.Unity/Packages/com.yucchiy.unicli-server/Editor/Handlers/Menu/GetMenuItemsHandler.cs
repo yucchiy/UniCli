@@ -16,37 +16,29 @@ namespace UniCli.Server.Editor.Handlers
         {
             var methods = TypeCache.GetMethodsWithAttribute<MenuItem>();
             var items = new List<MenuItemInfo>();
+            var totalCount = 0;
 
             foreach (var method in methods)
             {
-                var attr = method.GetCustomAttribute<MenuItem>();
-                if (attr == null) continue;
-                if (attr.validate) continue;
-
-                var path = attr.menuItem;
-
-                if (!string.IsNullOrEmpty(request.filterText))
+                // A method can carry several [MenuItem] attributes; GetCustomAttribute<T>() throws for those.
+                foreach (var attr in method.GetCustomAttributes<MenuItem>())
                 {
-                    var match = request.filterType switch
+                    if (attr.validate) continue;
+
+                    totalCount++;
+
+                    var path = attr.menuItem;
+                    if (!MatchesFilter(path, request)) continue;
+                    if (request.maxCount > 0 && items.Count >= request.maxCount) continue;
+
+                    items.Add(new MenuItemInfo
                     {
-                        "startswith" => path.StartsWith(request.filterText, StringComparison.OrdinalIgnoreCase),
-                        "exact" => path.Equals(request.filterText, StringComparison.OrdinalIgnoreCase),
-                        _ => path.Contains(request.filterText, StringComparison.OrdinalIgnoreCase)
-                    };
-
-                    if (!match) continue;
+                        path = path,
+                        priority = attr.priority,
+                        methodName = method.Name,
+                        typeName = method.DeclaringType?.FullName ?? ""
+                    });
                 }
-
-                items.Add(new MenuItemInfo
-                {
-                    path = path,
-                    priority = attr.priority,
-                    methodName = method.Name,
-                    typeName = method.DeclaringType?.FullName ?? ""
-                });
-
-                if (request.maxCount > 0 && items.Count >= request.maxCount)
-                    break;
             }
 
             items.Sort((a, b) => string.Compare(a.path, b.path, StringComparison.Ordinal));
@@ -54,9 +46,22 @@ namespace UniCli.Server.Editor.Handlers
             return new ValueTask<GetMenuItemsResponse>(new GetMenuItemsResponse
             {
                 items = items.ToArray(),
-                totalCount = methods.Count,
+                totalCount = totalCount,
                 filteredCount = items.Count
             });
+        }
+
+        private static bool MatchesFilter(string path, GetMenuItemsRequest request)
+        {
+            if (string.IsNullOrEmpty(request.filterText))
+                return true;
+
+            return request.filterType switch
+            {
+                "startswith" => path.StartsWith(request.filterText, StringComparison.OrdinalIgnoreCase),
+                "exact" => path.Equals(request.filterText, StringComparison.OrdinalIgnoreCase),
+                _ => path.Contains(request.filterText, StringComparison.OrdinalIgnoreCase)
+            };
         }
     }
 

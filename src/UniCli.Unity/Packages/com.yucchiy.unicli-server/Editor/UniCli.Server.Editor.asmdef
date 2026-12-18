@@ -12,6 +12,11 @@
     "allowUnsafeCode": false,
     "overrideReferences": true,
     "precompiledReferences": [
+        "UniCli.Microsoft.CodeAnalysis.dll",
+        "UniCli.Microsoft.CodeAnalysis.CSharp.dll",
+        "UniCli.System.Collections.Immutable.dll",
+        "UniCli.System.Reflection.Metadata.dll",
+        "UniCli.System.Runtime.CompilerServices.Unsafe.dll"
     ],
     "autoReferenced": true,
     "defineConstraints": [],
