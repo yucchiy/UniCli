@@ -776,7 +776,15 @@ Requires [BuildMagic](https://github.com/AnnulusGames/BuildMagic) (`jp.co.cybera
 |---|---|
 | `BuildMagic.List` | List all BuildMagic build schemes |
 | `BuildMagic.Inspect` | Inspect a build scheme's configurations |
-| `BuildMagic.Apply` | Apply a build scheme |
+| `BuildMagic.Apply` | Apply a build scheme (run its PreBuild tasks). `overrides` replaces values like BuildMagicCLI's `-override KEY=VALUE` |
+| `BuildMagic.Build` | Build the player with a build scheme: BuildPlayerOptions from the scheme, the build, then its PostBuild tasks. Takes `output`, `overrides` and `strict` like BuildMagicCLI's `-output`, `-override` and `-strict` |
+
+```bash
+unicli exec BuildMagic.Apply '{"name":"Dev","overrides":["PlayerSettings.ProductName=MyGame Dev"]}' --json
+unicli exec BuildMagic.Build '{"name":"Dev","output":"Builds/Dev.app","overrides":["EditorUserBuildSettings.Development=false"],"strict":true}' --json
+```
+
+`overrides` and `BuildMagic.Build` run in the open Editor through the same code as `BuildMagicCLI`, which is internal to BuildMagic. They are verified with BuildMagic 1.9.2; a BuildMagic version that moves those internals makes the commands fail with a "not supported" error. Override keys are BuildMagic property names (see `BuildMagic.Inspect`) and are case-sensitive.
 
 Settings Inspect commands (`PlayerSettings.Inspect`, `EditorSettings.Inspect`, etc.) are auto-generated via a Roslyn Source Generator, so the available properties always match your exact Unity version. To **modify** settings, use `unicli eval`:
 
