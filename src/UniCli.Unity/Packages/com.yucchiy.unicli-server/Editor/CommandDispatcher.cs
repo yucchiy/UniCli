@@ -99,6 +99,12 @@ namespace UniCli.Server.Editor
                 response.versionWarning = versionCheck.Warning;
                 return response;
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The caller decides whether a cancelled command gets a response:
+                // during domain reload it must not, so the client sees a disconnect and retries.
+                throw;
+            }
             catch (CommandFailedException ex)
             {
                 var response = BuildResponse(false, $"Command failed: {ex.Message}", ex.ResponseData, handler, wantsText);
