@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using UniCli.Protocol;
+using UniCli.Server.Editor.Dialogs;
 
 namespace UniCli.Server.Editor
 {
@@ -23,6 +24,8 @@ namespace UniCli.Server.Editor
         private readonly Task _serverLoop;
         private Task? _currentCommand;
         private CancellationTokenSource? _currentCommandCts;
+        private readonly ModalDialogTracker _dialogs;
+        private OnceReply? _currentReply;
 
         private readonly object _pipeServerLock = new();
         private PipeServer? _currentPipeServer;
@@ -35,12 +38,16 @@ namespace UniCli.Server.Editor
             string pipeName,
             CommandDispatcher dispatcher,
             Action<string> logger,
-            Action<string> errorLogger)
+            Action<string> errorLogger,
+            ModalDialogTracker? dialogs = null)
         {
             _pipeName = pipeName ?? throw new ArgumentNullException(nameof(pipeName));
             _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _errorLogger = errorLogger ?? throw new ArgumentNullException(nameof(errorLogger));
+
+            _dialogs = dialogs ?? ModalDialogTracker.Shared;
+            _dialogs.DialogOpened += OnDialogOpened;
 
             _commandQueue = new ConcurrentQueue<(CommandRequest, CancellationToken, Action<CommandResponse>)>();
             _cts = new CancellationTokenSource();
@@ -100,7 +107,11 @@ namespace UniCli.Server.Editor
                 _currentCommandCts = commandCts;
                 CurrentCommandName = request.command;
                 CurrentCommandStartTime = DateTime.UtcNow;
-                _currentCommand = ProcessCommandAsync(request, commandCts.Token, callback);
+                // Set before dispatching: a handler that opens a dialog synchronously raises
+                // DialogOpened before ProcessCommandAsync returns.
+                var reply = new OnceReply(callback);
+                _currentReply = reply;
+                _currentCommand = ProcessCommandAsync(request, commandCts.Token, reply);
             }
         }
 
@@ -154,6 +165,12 @@ namespace UniCli.Server.Editor
 
         private void OnCommandReceived(CommandRequest request, CancellationToken cancellationToken, Action<CommandResponse> callback)
         {
+            if (_dialogs.TryGetBlocking(out var dialogs, out var statusSnapshot))
+            {
+                callback(RespondWhileBlocked(request, dialogs, statusSnapshot));
+                return;
+            }
+
             if (_currentCommand is { IsCompleted: false } || !_commandQueue.IsEmpty)
             {
                 var busyCommand = CurrentCommandName ?? "unknown";
@@ -169,8 +186,46 @@ namespace UniCli.Server.Editor
             _commandQueue.Enqueue((request, cancellationToken, callback));
         }
 
-        private async Task ProcessCommandAsync(CommandRequest request, CancellationToken cancellationToken, Action<CommandResponse> callback)
+        private static CommandResponse RespondWhileBlocked(CommandRequest request, OpenDialogInfo[] dialogs, StatusSnapshot? statusSnapshot)
         {
+            var described = ModalDialogTracker.DescribeAll(dialogs);
+            if (request.command == "Editor.Status" && statusSnapshot != null)
+            {
+                var message = $"Editor is blocked by a modal dialog: {described}. Status was captured when it opened.";
+                return request.format == "text"
+                    ? CommandDispatcher.MakeResponse(true, message, statusSnapshot.Text, "text")
+                    : CommandDispatcher.MakeResponse(true, message, statusSnapshot.Json);
+            }
+
+            return CommandDispatcher.MakeResponse(false,
+                $"Editor is blocked by a modal dialog: {described}. " +
+                "It can't be answered over the CLI; close it in the Editor and retry.");
+        }
+
+        private void OnDialogOpened(OpenDialogInfo dialog)
+        {
+            var reply = _currentReply;
+            if (reply == null || reply.IsSent)
+                return;
+
+            var command = CurrentCommandName ?? "unknown";
+            if (!reply.TrySend(CommandDispatcher.MakeResponse(false,
+                    $"Command '{command}' opened a modal dialog and is waiting for user input: " +
+                    $"{ModalDialogTracker.Describe(dialog)}. It can't be answered over the CLI; close it in the Editor. " +
+                    "The command finishes after the dialog closes, but its result won't be sent.")))
+                return;
+
+            _logger($"[UniCli] Command '{command}' opened a modal dialog; replied with an error and will drop its result");
+        }
+
+        private async Task ProcessCommandAsync(CommandRequest request, CancellationToken cancellationToken, OnceReply reply)
+        {
+            Action<CommandResponse> callback = response =>
+            {
+                if (!reply.TrySend(response))
+                    _logger($"[UniCli] Dropped the result of '{request.command}' (already answered because of a modal dialog): {response.message}");
+            };
+
             try
             {
                 var response = await _dispatcher.DispatchAsync(request, cancellationToken);
@@ -208,13 +263,41 @@ namespace UniCli.Server.Editor
             {
                 CurrentCommandName = null;
                 CurrentCommandStartTime = null;
+                if (_currentReply == reply)
+                    _currentReply = null;
             }
         }
 
         public void Dispose()
         {
+            _dialogs.DialogOpened -= OnDialogOpened;
             Stop();
             _cts.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Delivers at most one response, so the client can be told about a modal dialog
+    /// while the command it opened is still blocked inside it.
+    /// </summary>
+    internal sealed class OnceReply
+    {
+        private readonly Action<CommandResponse> _callback;
+        private int _sent;
+
+        public OnceReply(Action<CommandResponse> callback)
+        {
+            _callback = callback ?? throw new ArgumentNullException(nameof(callback));
+        }
+
+        public bool IsSent => Volatile.Read(ref _sent) != 0;
+
+        public bool TrySend(CommandResponse response)
+        {
+            if (Interlocked.Exchange(ref _sent, 1) != 0)
+                return false;
+            _callback(response);
+            return true;
         }
     }
 }

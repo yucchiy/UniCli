@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using UniCli.Protocol;
 using UniCli.Server.Editor.Background;
+using UniCli.Server.Editor.Dialogs;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEditorInternal;
@@ -21,6 +23,19 @@ namespace UniCli.Server.Editor.Handlers
         {
             if (!success)
                 return false;
+
+            WriteText(response, writer);
+            return true;
+        }
+
+        internal static void WriteText(EditorStatusResponse response, IFormatWriter writer)
+        {
+            if (response.openDialogs is { Length: > 0 })
+            {
+                writer.WriteLine("Blocked by modal dialog (status captured when it opened):");
+                foreach (var dialog in response.openDialogs)
+                    writer.WriteLine($"  {ModalDialogTracker.Describe(dialog)}");
+            }
 
             writer.WriteLine($"Playing: {response.isPlaying}, Paused: {response.isPaused}, WillChangePlaymode: {response.willChangePlaymode}");
             writer.WriteLine($"Compiling: {response.isCompiling}, Updating: {response.isUpdating}");
@@ -44,11 +59,32 @@ namespace UniCli.Server.Editor.Handlers
             writer.WriteLine(response.autoTick
                 ? $"Auto-tick: on ({response.autoTickIntervalMs} ms)"
                 : "Auto-tick: off");
-
-            return true;
+            writer.WriteLine(response.automated
+                ? "Automated: yes"
+                : "Automated: no (launch Unity with -automated so dialogs that support it answer themselves instead of blocking)");
         }
 
         protected override ValueTask<EditorStatusResponse> ExecuteAsync(Unit request, CancellationToken cancellationToken)
+        {
+            var response = Capture();
+            response.openDialogs = ModalDialogTracker.Shared.GetOpenDialogs();
+            return new ValueTask<EditorStatusResponse>(response);
+        }
+
+        /// <summary>
+        /// Renders the status on the main thread so it can be served while a dialog blocks it.
+        /// </summary>
+        internal static StatusSnapshot CreateSnapshot(OpenDialogInfo[] openDialogs)
+        {
+            var response = Capture();
+            response.openDialogs = openDialogs;
+
+            var text = new StringBuilder();
+            WriteText(response, new StringFormatWriter(text));
+            return new StatusSnapshot(JsonUtility.ToJson(response), text.ToString());
+        }
+
+        internal static EditorStatusResponse Capture()
         {
             var dirtyScenes = new List<SceneInfo>();
             var hasUntitledScene = false;
@@ -76,7 +112,7 @@ namespace UniCli.Server.Editor.Handlers
             var prefabStage = PrefabStageUtility.GetCurrentPrefabStage();
             var prefabStageOpen = prefabStage != null;
 
-            return new ValueTask<EditorStatusResponse>(new EditorStatusResponse
+            return new EditorStatusResponse
             {
                 isPlaying = EditorApplication.isPlaying,
                 isPaused = EditorApplication.isPaused,
@@ -92,8 +128,10 @@ namespace UniCli.Server.Editor.Handlers
                 isApplicationActive = InternalEditorUtility.isApplicationActive,
                 runInBackground = Application.runInBackground,
                 autoTick = AutoTick.IsTicking,
-                autoTickIntervalMs = AutoTick.IsTicking ? AutoTick.EffectiveIntervalMs : 0
-            });
+                autoTickIntervalMs = AutoTick.IsTicking ? AutoTick.EffectiveIntervalMs : 0,
+                automated = !InternalEditorUtility.isHumanControllingUs,
+                openDialogs = Array.Empty<OpenDialogInfo>()
+            };
         }
     }
 
@@ -115,5 +153,7 @@ namespace UniCli.Server.Editor.Handlers
         public bool runInBackground;
         public bool autoTick;
         public int autoTickIntervalMs;
+        public bool automated;
+        public OpenDialogInfo[] openDialogs;
     }
 }
