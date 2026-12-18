@@ -35,7 +35,7 @@ internal sealed class Program
             else
             {
                 var data = remaining.Length > 0 ? remaining[0] : "";
-                result = await CommandExecutor.ExecuteAsync(
+                result = await CommandExecutor.ExecuteWithJsonAsync(
                     commandName, data, timeoutMs, jsonFlag, focusEditor);
             }
 
