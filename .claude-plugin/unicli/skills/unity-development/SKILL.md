@@ -293,5 +293,6 @@ Key rules:
 - Run `unicli commands --json` to discover all available commands, including project-specific custom commands.
 - Run `unicli exec <command> --help` to see parameters, types, and default values for any command.
 - If a command times out, increase the timeout: `unicli exec Compile --timeout 60000`.
+- `Compile` and `BuildPlayer.Build` return at most 100 warnings by default; `warningCount` stays the total and `warningsTruncated` tells you whether the list was cut. Pass `maxWarnings` (`-1` for all) to change it. Responses over 64 MB are replaced by an error that names the size, while the command itself still ran.
 - When the Editor is in the background, Unity runs its update loop at about 10 Hz, so each command waits up to about 100 ms. For many commands in a row, run `unicli exec Editor.SetAutoTick` first (opt-in, 16 ms by default; `'{"enabled":false}'` to stop). UniCli never changes the project's Run In Background setting outside play mode.
 - `unicli exec PlayMode.Enter` keeps the game running in the background for that session only. Pass `'{"runInBackground":false}'` when the game must receive `OnApplicationPause` on focus changes.

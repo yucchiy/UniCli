@@ -36,6 +36,8 @@ namespace UniCli.Server.Editor.Handlers
 
             WriteMessages(writer, "Errors", response.errors);
             WriteMessages(writer, "Warnings", response.warnings);
+            if (response.warningsTruncated)
+                writer.WriteLine(ItemLimit.OmittedLine(response.warningMessageCount, response.warnings?.Length ?? 0, "warnings"));
 
             return true;
         }
@@ -83,7 +85,7 @@ namespace UniCli.Server.Editor.Handlers
             };
 
             var report = BuildPipeline.BuildPlayer(buildPlayerOptions);
-            var response = MapResponse(report, target, targetGroup, request.locationPathName);
+            var response = MapResponse(report, target, targetGroup, request.locationPathName, request.maxWarnings);
 
             if (report.summary.result != BuildResult.Succeeded)
                 throw new CommandFailedException($"Build failed for {target}: {report.summary.result}", response);
@@ -130,7 +132,7 @@ namespace UniCli.Server.Editor.Handlers
             return result;
         }
 
-        private static BuildResponse MapResponse(BuildReport report, BuildTarget target, BuildTargetGroup targetGroup, string locationPathName)
+        private static BuildResponse MapResponse(BuildReport report, BuildTarget target, BuildTargetGroup targetGroup, string locationPathName, int maxWarnings)
         {
             var errors = new List<BuildMessageInfo>();
             var warnings = new List<BuildMessageInfo>();
@@ -174,7 +176,9 @@ namespace UniCli.Server.Editor.Handlers
                 totalSizeBytes = (long)report.summary.totalSize,
                 steps = steps.ToArray(),
                 errors = errors.ToArray(),
-                warnings = warnings.ToArray()
+                warnings = ItemLimit.Take(warnings, maxWarnings, out var warningsTruncated),
+                warningMessageCount = warnings.Count,
+                warningsTruncated = warningsTruncated
             };
         }
     }
@@ -187,6 +191,8 @@ namespace UniCli.Server.Editor.Handlers
         public string[] scenes;
         public string[] options;
         public string[] extraScriptingDefines;
+        // Large projects can emit enough warnings to exceed the response size; -1 lists every warning.
+        public int maxWarnings = ItemLimit.DefaultMaxWarnings;
     }
 
     [Serializable]
@@ -203,6 +209,8 @@ namespace UniCli.Server.Editor.Handlers
         public BuildStepInfo[] steps;
         public BuildMessageInfo[] errors;
         public BuildMessageInfo[] warnings;
+        public int warningMessageCount;
+        public bool warningsTruncated;
     }
 
     [Serializable]

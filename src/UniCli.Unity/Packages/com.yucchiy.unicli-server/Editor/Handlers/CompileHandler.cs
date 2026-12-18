@@ -8,7 +8,7 @@ using UnityEditor.Compilation;
 
 namespace UniCli.Server.Editor.Handlers
 {
-    public sealed class CompileHandler : CommandHandler<Unit, CompileResponse>
+    public sealed class CompileHandler : CommandHandler<CompileRequest, CompileResponse>
     {
         private readonly EditorStateGuard _guard;
 
@@ -29,6 +29,8 @@ namespace UniCli.Server.Editor.Handlers
 
             WriteIssues(writer, response.errors);
             WriteIssues(writer, response.warnings);
+            if (response.warningsTruncated)
+                writer.WriteLine(ItemLimit.OmittedLine(response.warningCount, response.warnings?.Length ?? 0, "warnings"));
 
             return true;
         }
@@ -46,7 +48,7 @@ namespace UniCli.Server.Editor.Handlers
             }
         }
 
-        protected override async ValueTask<CompileResponse> ExecuteAsync(Unit request, CancellationToken cancellationToken)
+        protected override async ValueTask<CompileResponse> ExecuteAsync(CompileRequest request, CancellationToken cancellationToken)
         {
             using var scope = _guard.BeginScope(CommandName, GuardCondition.NotPlaying);
 
@@ -101,7 +103,8 @@ namespace UniCli.Server.Editor.Handlers
                 errorCount = errors.Count,
                 warningCount = warnings.Count,
                 errors = errors.ToArray(),
-                warnings = warnings.ToArray()
+                warnings = ItemLimit.Take(warnings, request.maxWarnings, out var warningsTruncated),
+                warningsTruncated = warningsTruncated
             };
 
             if (errors.Count > 0)
@@ -118,6 +121,14 @@ namespace UniCli.Server.Editor.Handlers
         public int warningCount;
         public CompileIssue[] errors;
         public CompileIssue[] warnings;
+        public bool warningsTruncated;
+    }
+
+    [Serializable]
+    public class CompileRequest
+    {
+        // Large projects can emit enough warnings to exceed the response size; -1 lists every warning.
+        public int maxWarnings = ItemLimit.DefaultMaxWarnings;
     }
 
     [Serializable]

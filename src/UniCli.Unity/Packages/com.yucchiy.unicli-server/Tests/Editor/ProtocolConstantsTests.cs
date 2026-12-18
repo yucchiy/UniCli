@@ -74,5 +74,12 @@ namespace UniCli.Server.Editor.Tests
         {
             Assert.AreEqual(1024 * 1024, ProtocolConstants.MaxMessageSize);
         }
+
+        [Test]
+        public void MaxResponseSize_IsLargerThanRequestLimit()
+        {
+            Assert.AreEqual(64 * 1024 * 1024, ProtocolConstants.MaxResponseSize);
+            Assert.Greater(ProtocolConstants.MaxResponseSize, ProtocolConstants.MaxMessageSize);
+        }
     }
 }

@@ -31,6 +31,7 @@ dotnet publish src/UniCli.Client -o .build
 UNICLI_PROJECT=src/UniCli.Unity .build/unicli commands --json
 UNICLI_PROJECT=src/UniCli.Unity .build/unicli exec Editor.Status --json
 UNICLI_PROJECT=src/UniCli.Unity .build/unicli exec Compile --json
+UNICLI_PROJECT=src/UniCli.Unity .build/unicli exec Compile '{"maxWarnings":-1}' --json
 
 # Keep the Editor ticking in the background (opt-in) / play mode Run In Background
 UNICLI_PROJECT=src/UniCli.Unity .build/unicli exec Editor.SetAutoTick --json
