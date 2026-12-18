@@ -20,6 +20,18 @@ namespace UniCli.Server.Editor.Tests
         }
 
         [Test]
+        public void Compile_SameNameTwice_LoadsTheNewCode()
+        {
+            const string template = "public static class EvalCompilerTests_Repeat { public static int Run() => VALUE; }";
+
+            var first = EvalCompiler.Compile("EvalCompilerTests_Repeat", template.Replace("VALUE", "1"));
+            var second = EvalCompiler.Compile("EvalCompilerTests_Repeat", template.Replace("VALUE", "2"));
+
+            Assert.That(second, Is.Not.SameAs(first));
+            Assert.That(second.GetType("EvalCompilerTests_Repeat").GetMethod("Run").Invoke(null, null), Is.EqualTo(2));
+        }
+
+        [Test]
         public void Compile_InvalidSource_ThrowsCompileError()
         {
             var ex = Assert.Throws<CommandFailedException>(() =>

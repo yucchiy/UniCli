@@ -11,7 +11,9 @@ namespace UniCli.Server.Editor.Tests
     [TestFixture]
     public class GetMenuItemsHandlerTests
     {
-        private const string MenuRoot = "Tools/UniCli Tests/Menu.List";
+        // "CONTEXT/<type>/" items only show in the context menu of that component type, so these
+        // never appear in the Editor's menus.
+        private const string MenuRoot = "CONTEXT/UniCliMenuListTestFixture";
 
         [Test]
         public void ExecuteAsync_MethodWithSeveralMenuItems_ListsEveryPath()
@@ -28,6 +30,8 @@ namespace UniCli.Server.Editor.Tests
             var response = Execute(new GetMenuItemsRequest { filterText = MenuRoot, filterType = "startswith", maxCount = 1 });
 
             Assert.That(response.items.Length, Is.EqualTo(1));
+            Assert.That(response.filteredCount, Is.EqualTo(1));
+            Assert.That(response.totalCount, Is.GreaterThanOrEqualTo(2));
         }
 
         private static GetMenuItemsResponse Execute(GetMenuItemsRequest request)

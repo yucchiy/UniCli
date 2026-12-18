@@ -29,8 +29,10 @@ namespace UniCli.Server.Editor.Eval
         public static Assembly Compile(string assemblyName, string source)
         {
             var syntaxTree = CSharpSyntaxTree.ParseText(source, path: assemblyName + ".cs", encoding: Encoding.UTF8);
+            // Unity's loader (6000.5+) returns the already loaded assembly when the name repeats,
+            // which would silently run older code. A unique name per compilation rules that out.
             var compilation = CSharpCompilation.Create(
-                assemblyName,
+                $"{assemblyName}_{Guid.NewGuid():N}",
                 new[] { syntaxTree },
                 CollectReferences(),
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
@@ -106,7 +108,9 @@ namespace UniCli.Server.Editor.Eval
 
         private static bool IsBundledCompiler(Assembly assembly)
         {
-            var name = assembly.GetName().Name;
+            // Not GetName(): on Windows it throws for an assembly loaded from bytes when the working
+            // directory is not valid UTF-8 in the ANSI code page, and every eval loads one.
+            var name = new AssemblyName(assembly.FullName).Name;
             return name.StartsWith(BundledAssemblyPrefix, StringComparison.Ordinal)
                 || name.StartsWith(BundledSystemPrefix, StringComparison.Ordinal);
         }
@@ -132,7 +136,17 @@ namespace UniCli.Server.Editor.Eval
         private static Assembly LoadFromBytes(byte[] image)
         {
 #if UNITY_6000_5_OR_NEWER
-            return UnityEngine.Assemblies.CurrentAssemblies.LoadFromBytes(image, null);
+            try
+            {
+                return UnityEngine.Assemblies.CurrentAssemblies.LoadFromBytes(image, null);
+            }
+#pragma warning disable CS0618, UAC0020 // Mono throws this obsolete type; Assembly.Load is the only other loader.
+            catch (ExecutionEngineException e) when (e.Message.StartsWith("String conversion error", StringComparison.Ordinal))
+            {
+                // Unity's loader calls GetName() on every loaded assembly (see IsBundledCompiler).
+                return Assembly.Load(image);
+            }
+#pragma warning restore CS0618, UAC0020
 #else
             return Assembly.Load(image);
 #endif

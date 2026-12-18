@@ -16,6 +16,7 @@ namespace UniCli.Server.Editor.Handlers
         {
             var methods = TypeCache.GetMethodsWithAttribute<MenuItem>();
             var items = new List<MenuItemInfo>();
+            var totalCount = 0;
 
             foreach (var method in methods)
             {
@@ -24,8 +25,11 @@ namespace UniCli.Server.Editor.Handlers
                 {
                     if (attr.validate) continue;
 
+                    totalCount++;
+
                     var path = attr.menuItem;
                     if (!MatchesFilter(path, request)) continue;
+                    if (request.maxCount > 0 && items.Count >= request.maxCount) continue;
 
                     items.Add(new MenuItemInfo
                     {
@@ -35,20 +39,14 @@ namespace UniCli.Server.Editor.Handlers
                         typeName = method.DeclaringType?.FullName ?? ""
                     });
                 }
-
-                if (request.maxCount > 0 && items.Count >= request.maxCount)
-                    break;
             }
-
-            if (request.maxCount > 0 && items.Count > request.maxCount)
-                items.RemoveRange(request.maxCount, items.Count - request.maxCount);
 
             items.Sort((a, b) => string.Compare(a.path, b.path, StringComparison.Ordinal));
 
             return new ValueTask<GetMenuItemsResponse>(new GetMenuItemsResponse
             {
                 items = items.ToArray(),
-                totalCount = methods.Count,
+                totalCount = totalCount,
                 filteredCount = items.Count
             });
         }
