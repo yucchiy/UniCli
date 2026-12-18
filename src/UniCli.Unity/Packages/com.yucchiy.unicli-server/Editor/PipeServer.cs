@@ -198,7 +198,7 @@ namespace UniCli.Server.Editor
                 commandCts.Dispose();
                 var commandResponse = await responseTcs.Task;
 
-                await WriteResponseAsync(server, commandResponse, cancellationToken);
+                await WriteResponseAsync(server, request.command, commandResponse, cancellationToken);
                 return true;
             }
             catch (IOException ex)
@@ -208,10 +208,30 @@ namespace UniCli.Server.Editor
             }
         }
 
-        private static async Task WriteResponseAsync(
-            NamedPipeServerStream server, CommandResponse response, CancellationToken cancellationToken)
+        internal static string SerializeResponse(string command, CommandResponse response, int maxResponseBytes)
         {
             var responseJson = JsonUtility.ToJson(response);
+            var byteCount = Encoding.UTF8.GetByteCount(responseJson);
+            if (byteCount <= maxResponseBytes)
+                return responseJson;
+
+            UniCliEditorLog.LogWarning($"[UniCli] Response for '{command}' is {byteCount} bytes, over the {maxResponseBytes}-byte limit; sending an error instead");
+            return JsonUtility.ToJson(new CommandResponse
+            {
+                success = false,
+                message = $"Response for '{command}' is {byteCount} bytes, over the {maxResponseBytes}-byte limit. "
+                          + "Narrow the result with the command's options (see --help), "
+                          + $"for example a lower limit such as maxWarnings. The command itself {(response.success ? "succeeded" : "failed")}.",
+                format = response.format,
+                serverVersion = response.serverVersion,
+                versionWarning = response.versionWarning
+            });
+        }
+
+        private static async Task WriteResponseAsync(
+            NamedPipeServerStream server, string command, CommandResponse response, CancellationToken cancellationToken)
+        {
+            var responseJson = SerializeResponse(command, response, ProtocolConstants.MaxResponseSize);
             var responseByteCount = Encoding.UTF8.GetByteCount(responseJson);
             var responseBuffer = ArrayPool<byte>.Shared.Rent(responseByteCount);
             try

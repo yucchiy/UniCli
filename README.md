@@ -220,9 +220,13 @@ unicli exec PlayMode.Enter '{"runInBackground":false}'
 unicli exec Compile --json
 unicli exec Compile --timeout 30000
 
+# Warnings are capped at 100 by default (warningCount stays the total); -1 lists all
+unicli exec Compile '{"maxWarnings":-1}' --json
+
 # Build the player
 unicli exec BuildPlayer.Build --locationPathName "Builds/Test.app"
 unicli exec BuildPlayer.Build --locationPathName "Builds/Test-Android.apk" --options Development --target Android
+unicli exec BuildPlayer.Build --locationPathName "Builds/Test.app" --maxWarnings 20
 
 # Discover and run tests
 unicli exec TestRunner.List '{"mode":"EditMode"}' --json

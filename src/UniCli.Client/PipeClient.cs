@@ -169,12 +169,13 @@ namespace UniCli.Client
                         + $"  The server may have crashed or restarted during command execution.");
 
                 var responseLength = BitConverter.ToInt32(responseLengthBytes, 0);
-                if (responseLength <= 0 || responseLength > ProtocolConstants.MaxMessageSize)
+                if (responseLength <= 0 || responseLength > ProtocolConstants.MaxResponseSize)
                     return Result<CommandResponse, string>.Error(
                         $"Invalid response length: {responseLength} bytes\n"
                         + $"  Command: {request.command}\n"
                         + $"  Pipe: {_pipeName}\n"
-                        + $"  Expected: 1 to {ProtocolConstants.MaxMessageSize} bytes\n"
+                        + $"  Expected: 1 to {ProtocolConstants.MaxResponseSize} bytes\n"
+                        + $"  If the response is too large, narrow it with the command's options (see --help).\n"
                         + $"  Raw header: [{responseLengthBytes[0]:X2} {responseLengthBytes[1]:X2} {responseLengthBytes[2]:X2} {responseLengthBytes[3]:X2}]");
 
                 var responseBytes = new byte[responseLength];
