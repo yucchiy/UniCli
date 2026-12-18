@@ -1,12 +1,11 @@
 using System;
-using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using UniCli.Protocol;
+using UniCli.Server.Editor.Eval;
 using UnityEditor;
-using UnityEditor.Compilation;
 using UnityEngine;
 
 namespace UniCli.Server.Editor.Handlers
@@ -49,70 +48,53 @@ namespace UniCli.Server.Editor.Handlers
 
             var id = ++_evalCounter;
             var className = $"UniCliEval_{id}";
-            var tempDir = Path.Combine("Temp", "UniCliEval");
-            var sourcePath = Path.Combine(tempDir, $"{className}.cs");
-            var dllPath = Path.Combine(tempDir, $"{className}.dll");
 
-            Directory.CreateDirectory(tempDir);
+            var source = WrapUserCode(className, request.code, request.declarations);
+            var assembly = EvalCompiler.Compile(className, source);
+            var type = assembly.GetType(className);
+            var method = type.GetMethod("Execute", BindingFlags.Public | BindingFlags.Static);
+            object result;
 
             try
             {
-                var source = WrapUserCode(className, request.code, request.declarations);
-                await File.WriteAllTextAsync(sourcePath, source);
-
-                await CompileAsync(sourcePath, dllPath, cancellationToken);
-
-                var assembly = System.Reflection.Assembly.Load(await File.ReadAllBytesAsync(dllPath));
-                var type = assembly.GetType(className);
-                var method = type.GetMethod("Execute", BindingFlags.Public | BindingFlags.Static);
-                object result;
-
-                try
+                var returnValue = method.Invoke(null, new object[] { cancellationToken });
+                if (returnValue is Task<object> taskObj)
                 {
-                    var returnValue = method.Invoke(null, new object[] { cancellationToken });
-                    if (returnValue is Task<object> taskObj)
-                    {
-                        result = await taskObj.WithCancellation(cancellationToken);
-                    }
-                    else if (returnValue is Task task)
-                    {
-                        await task.WithCancellation(cancellationToken);
-                        result = null;
-                    }
-                    else
-                    {
-                        result = returnValue;
-                    }
+                    result = await taskObj.WithCancellation(cancellationToken);
                 }
-                catch (TargetInvocationException ex)
+                else if (returnValue is Task task)
                 {
-                    var inner = ex.InnerException ?? ex;
-                    throw new CommandFailedException(
-                        $"Runtime error: {inner.Message}",
-                        EvalResponse.FromError(
-                            $"{inner.Message}\n{inner.StackTrace}",
-                            inner.GetType().FullName));
+                    await task.WithCancellation(cancellationToken);
+                    result = null;
                 }
-                catch (CommandFailedException)
+                else
                 {
-                    throw;
+                    result = returnValue;
                 }
-                catch (Exception ex)
-                {
-                    throw new CommandFailedException(
-                        $"Runtime error: {ex.Message}",
-                        EvalResponse.FromError(
-                            $"{ex.Message}\n{ex.StackTrace}",
-                            ex.GetType().FullName));
-                }
-
-                return EvalResponse.FromResult(result);
             }
-            finally
+            catch (TargetInvocationException ex)
             {
-                if (File.Exists(sourcePath)) File.Delete(sourcePath);
-                if (File.Exists(dllPath)) File.Delete(dllPath);
+                var inner = ex.InnerException ?? ex;
+                throw new CommandFailedException(
+                    $"Runtime error: {inner.Message}",
+                    EvalResponse.FromError(
+                        $"{inner.Message}\n{inner.StackTrace}",
+                        inner.GetType().FullName));
             }
+            catch (CommandFailedException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                throw new CommandFailedException(
+                    $"Runtime error: {ex.Message}",
+                    EvalResponse.FromError(
+                        $"{ex.Message}\n{ex.StackTrace}",
+                        ex.GetType().FullName));
+            }
+
+            return EvalResponse.FromResult(result);
         }
 
         private static string WrapUserCode(string className, string userCode, string declarations)
@@ -138,107 +120,6 @@ public static class {className}
         return null;
     }}
 }}";
-        }
-
-        /// <summary>
-        /// Collects additional references that should be passed explicitly to eval compilation.
-        /// </summary>
-        private static string[] GetAdditionalReferences()
-        {
-            var seen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var refs = new System.Collections.Generic.List<string>();
-            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                if (asm.IsDynamic) continue;
-                try
-                {
-                    var loc = asm.Location;
-                    if (string.IsNullOrEmpty(loc)) continue;
-                    if (!File.Exists(loc)) continue;
-                    if (IsImplicitUnityReference(loc)) continue;
-                    if (!seen.Add(Path.GetFullPath(loc))) continue;
-                    refs.Add(loc);
-                }
-                catch
-                {
-                    // some assemblies may throw on Location access
-                }
-            }
-            return refs.ToArray();
-        }
-
-        /// <summary>
-        /// Returns whether the assembly is already provided implicitly by Unity's standard references.
-        /// </summary>
-        /// <remarks>
-        /// Passing Facade/BCL assemblies discovered from the current AppDomain into additionalReferences
-        /// can collide with the references added by UseEngineModules and trigger CS1703.
-        /// </remarks>
-        private static bool IsImplicitUnityReference(string assemblyPath)
-        {
-            return IsImplicitUnityReference(assemblyPath, EditorApplication.applicationContentsPath);
-        }
-
-        internal static bool IsImplicitUnityReference(string assemblyPath, string unityContentsPath)
-        {
-            var normalizedAssemblyPath = NormalizePath(Path.GetFullPath(assemblyPath));
-            var normalizedUnityContentsPath = NormalizePath(Path.GetFullPath(unityContentsPath)).TrimEnd('/');
-            var unityPathPrefix = normalizedUnityContentsPath + "/";
-
-            if (!normalizedAssemblyPath.StartsWith(unityPathPrefix, StringComparison.OrdinalIgnoreCase))
-                return false;
-
-            var relativePath = normalizedAssemblyPath.Substring(unityPathPrefix.Length);
-            return IsImplicitUnityReferenceRelativePath(relativePath);
-        }
-
-        internal static bool IsImplicitUnityReferenceRelativePath(string relativePath)
-        {
-            var normalizedRelativePath = NormalizePath(relativePath).TrimStart('/');
-
-            return normalizedRelativePath.StartsWith("MonoBleedingEdge/lib/mono/", StringComparison.OrdinalIgnoreCase)
-                || normalizedRelativePath.StartsWith("NetStandard/ref/", StringComparison.OrdinalIgnoreCase)
-                || normalizedRelativePath.StartsWith("NetStandard/compat/", StringComparison.OrdinalIgnoreCase)
-                || normalizedRelativePath.StartsWith("UnityReferenceAssemblies/", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static string NormalizePath(string path)
-        {
-            return path.Replace('\\', '/');
-        }
-
-        private static async Task CompileAsync(string sourcePath, string dllPath, CancellationToken cancellationToken)
-        {
-            var tcs = new TaskCompletionSource<CompilerMessage[]>();
-
-            var builder = new AssemblyBuilder(dllPath, sourcePath)
-            {
-                referencesOptions = ReferencesOptions.UseEngineModules,
-                additionalReferences = GetAdditionalReferences()
-            };
-
-            builder.buildFinished += (path, messages) => { tcs.SetResult(messages); };
-
-            if (!builder.Build())
-                throw new CommandFailedException("AssemblyBuilder.Build() failed to start",
-                    EvalResponse.FromError("Failed to start compilation", "CompileError"));
-
-            var messages = await tcs.Task.WithCancellation(cancellationToken);
-
-            var errors = new System.Collections.Generic.List<string>();
-            foreach (var msg in messages)
-            {
-                if (msg.type == CompilerMessageType.Error)
-                    errors.Add(msg.message);
-            }
-
-            if (errors.Count > 0)
-            {
-                var errorText = string.Join("\n", errors);
-                throw new CommandFailedException(
-                    $"Compilation failed with {errors.Count} error(s)",
-                    EvalResponse.FromError(errorText, "CompileError"));
-            }
         }
     }
 

@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using UniCli.Server.Editor.Eval;
 using UniCli.Server.Editor.Handlers;
 
 namespace UniCli.Server.Editor.Tests
@@ -6,39 +7,27 @@ namespace UniCli.Server.Editor.Tests
     [TestFixture]
     public class EvalHandlerTests
     {
-        [TestCase("MonoBleedingEdge/lib/mono/unityjit-macos/Facades/System.Threading.dll")]
-        [TestCase(@"MonoBleedingEdge\lib\mono\unityjit-macos\Facades\System.Threading.dll")]
-        [TestCase("NetStandard/ref/2.1.0/System.Runtime.dll")]
-        [TestCase(@"NetStandard\compat\2.1.0\shims\netstandard\System.Threading.dll")]
-        [TestCase("UnityReferenceAssemblies/SomeAssembly.dll")]
-        public void IsImplicitUnityReferenceRelativePath_ImplicitReference_ReturnsTrue(string relativePath)
+        [Test]
+        public void Compile_ValidSource_ReturnsLoadableAssembly()
         {
-            Assert.That(EvalHandler.IsImplicitUnityReferenceRelativePath(relativePath), Is.True);
-        }
+            var assembly = EvalCompiler.Compile(
+                "EvalCompilerTests_Valid",
+                "public static class EvalCompilerTests_Valid { public static string Run() => UnityEngine.Application.unityVersion; }");
 
-        [TestCase("Managed/UnityEngine.CoreModule.dll")]
-        [TestCase("Library/ScriptAssemblies/MyProject.dll")]
-        public void IsImplicitUnityReferenceRelativePath_NonImplicitReference_ReturnsFalse(string relativePath)
-        {
-            Assert.That(EvalHandler.IsImplicitUnityReferenceRelativePath(relativePath), Is.False);
+            var result = assembly.GetType("EvalCompilerTests_Valid").GetMethod("Run").Invoke(null, null);
+
+            Assert.That(result, Is.EqualTo(UnityEngine.Application.unityVersion));
         }
 
         [Test]
-        public void IsImplicitUnityReference_Unity6CompatShimPath_ReturnsTrue()
+        public void Compile_InvalidSource_ThrowsCompileError()
         {
-            const string unityContentsPath = "/Applications/Unity/Hub/Editor/6000.2.13f1/Unity.app/Contents";
-            const string assemblyPath = "/Applications/Unity/Hub/Editor/6000.2.13f1/Unity.app/Contents/NetStandard/compat/2.1.0/shims/netstandard/System.Threading.dll";
+            var ex = Assert.Throws<CommandFailedException>(() =>
+                EvalCompiler.Compile("EvalCompilerTests_Invalid", "public static class X { static void M() { undefinedSymbol(); } }"));
 
-            Assert.That(EvalHandler.IsImplicitUnityReference(assemblyPath, unityContentsPath), Is.True);
-        }
-
-        [Test]
-        public void IsImplicitUnityReference_PathOutsideUnityContents_ReturnsFalse()
-        {
-            const string unityContentsPath = "/Applications/Unity/Hub/Editor/6000.2.13f1/Unity.app/Contents";
-            const string assemblyPath = "/tmp/System.Threading.dll";
-
-            Assert.That(EvalHandler.IsImplicitUnityReference(assemblyPath, unityContentsPath), Is.False);
+            Assert.That(ex.Message, Does.StartWith("Compilation failed with 1 error"));
+            Assert.That(((EvalResponse)ex.ResponseData).ResultType, Is.EqualTo("CompileError"));
+            Assert.That(((EvalResponse)ex.ResponseData).ResultRaw, Does.Contain("CS0103"));
         }
     }
 }
