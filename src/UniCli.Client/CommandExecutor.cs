@@ -26,14 +26,8 @@ internal static class CommandExecutor
 
         var pipeName = ProjectIdentifier.GetPipeName(unityProjectRoot);
 
-        var request = new CommandRequest
-        {
-            command = command,
-            data = data,
-            format = format,
-            cwd = Directory.GetCurrentDirectory(),
-            clientVersion = VersionInfo.Version
-        };
+        // Built once so every retry below resends the same requestId.
+        var request = CreateRequest(command, data, format);
 
         string lastError = "";
         long focusSavedState = 0;
@@ -111,6 +105,16 @@ internal static class CommandExecutor
     }
 
     private static bool IsRetryableError(string error) => ArgumentParser.IsRetryableError(error);
+
+    internal static CommandRequest CreateRequest(string command, string data, string format) => new()
+    {
+        command = command,
+        data = data,
+        format = format,
+        cwd = Directory.GetCurrentDirectory(),
+        clientVersion = VersionInfo.Version,
+        requestId = Guid.NewGuid().ToString("N")
+    };
 
     internal static string BuildLaunchStartedMessage(string projectRoot)
     {

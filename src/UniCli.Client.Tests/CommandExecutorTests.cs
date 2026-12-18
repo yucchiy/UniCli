@@ -84,3 +84,23 @@ public class UnityProcessActivatorTests
         }
     }
 }
+
+public class CreateRequestTests
+{
+    [Fact]
+    public void AssignsRequestId()
+    {
+        var request = CommandExecutor.CreateRequest("TestRunner.RunPlayMode", "", "json");
+
+        Assert.False(string.IsNullOrEmpty(request.requestId));
+    }
+
+    [Fact]
+    public void EachInvocationGetsADistinctRequestId()
+    {
+        var first = CommandExecutor.CreateRequest("TestRunner.RunPlayMode", "", "json");
+        var second = CommandExecutor.CreateRequest("TestRunner.RunPlayMode", "", "json");
+
+        Assert.NotEqual(first.requestId, second.requestId);
+    }
+}

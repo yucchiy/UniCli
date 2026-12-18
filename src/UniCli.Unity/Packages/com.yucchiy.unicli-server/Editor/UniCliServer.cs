@@ -176,6 +176,14 @@ namespace UniCli.Server.Editor
                 var response = await _dispatcher.DispatchAsync(request, cancellationToken);
                 callback(response);
             }
+            catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+            {
+                // The server is stopping for a domain reload. Writing a response here would race
+                // the pipe closing; when it wins, the client takes "cancelled" as the final result
+                // instead of reconnecting and resending, so handlers that resume after the reload
+                // (e.g. TestRunner.RunPlayMode) never get the chance to answer.
+                _logger($"[UniCli] Command '{request.command}' interrupted by server shutdown; the client will retry");
+            }
             catch (OperationCanceledException)
             {
                 _logger($"[UniCli] Command '{request.command}' cancelled (client disconnected)");

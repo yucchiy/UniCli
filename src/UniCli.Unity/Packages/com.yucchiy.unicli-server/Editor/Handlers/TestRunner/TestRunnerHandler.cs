@@ -118,10 +118,43 @@ namespace UniCli.Server.Editor.Handlers
 
         protected override async ValueTask<TestRunnerResponse> ExecuteAsync(TestRunRequest request, CancellationToken cancellationToken)
         {
-            using var scope = _guard.BeginScope(CommandName, GuardCondition.NotPlayingOrCompiling);
-            var dirtyAction = DirtyScenePolicy.Parse(request.dirtyAction, allowDiscard: false, CommandName);
-            DirtyScenePolicy.Apply(dirtyAction, DirtyScenePolicy.GetLoadedScenes(), CommandName, allowDiscard: false);
-            return await TestRunnerHelper.RunTestsAsync(TestMode.PlayMode, request, cancellationToken);
+            var state = PlayModeTestRunStore.instance.Current;
+
+            // With domain reload enabled, entering Play Mode drops the connection and the CLI
+            // resends this request with the same ID. The Editor is then in Play Mode, so the
+            // resend joins the run it started instead of going through the guard.
+            if (!state.BelongsTo(RequestId))
+            {
+                using var scope = _guard.BeginScope(CommandName, GuardCondition.NotPlayingOrCompiling);
+                var dirtyAction = DirtyScenePolicy.Parse(request.dirtyAction, allowDiscard: false, CommandName);
+                DirtyScenePolicy.Apply(dirtyAction, DirtyScenePolicy.GetLoadedScenes(), CommandName, allowDiscard: false);
+
+                state.Begin(RequestId, request.resultFilter, request.stackTraceLines);
+                var api = ScriptableObject.CreateInstance<TestRunnerApi>();
+                api.Execute(new ExecutionSettings(TestRunnerHelper.CreateFilter(TestMode.PlayMode, request)));
+            }
+
+            return await WaitForRunAsync(cancellationToken);
+        }
+
+        private static async ValueTask<TestRunnerResponse> WaitForRunAsync(CancellationToken cancellationToken)
+        {
+            // Polls the store rather than awaiting a callback: after a domain reload the
+            // awaiting handler is a new instance, and only the store carries over.
+            while (PlayModeTestRunStore.instance.Current.Status == PlayModeTestRunStatus.Running)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await Task.Delay(100, cancellationToken);
+            }
+
+            var state = PlayModeTestRunStore.instance.Current;
+            if (state.Status == PlayModeTestRunStatus.Aborted)
+                throw new InvalidOperationException($"Test run aborted: {state.AbortMessage}");
+
+            var response = state.ToResponse();
+            if (response.failed > 0)
+                throw new CommandFailedException($"{response.failed} test(s) failed", response);
+            return response;
         }
     }
 
@@ -157,6 +190,26 @@ namespace UniCli.Server.Editor.Handlers
         {
             var api = ScriptableObject.CreateInstance<TestRunnerApi>();
             var tcs = new TaskCompletionSource<TestRunnerResponse>();
+            var filter = CreateFilter(testMode, request);
+
+            var callbacks = new TestRunnerCallbacks(tcs, request.resultFilter, request.stackTraceLines);
+            api.RegisterCallbacks(callbacks);
+            try
+            {
+                api.Execute(new ExecutionSettings(filter));
+                var response = await tcs.Task.WithCancellation(cancellationToken);
+                if (response.failed > 0)
+                    throw new CommandFailedException($"{response.failed} test(s) failed", response);
+                return response;
+            }
+            finally
+            {
+                api.UnregisterCallbacks(callbacks);
+            }
+        }
+
+        public static Filter CreateFilter(TestMode testMode, TestRunRequest request)
+        {
             var filter = new Filter
             {
                 testMode = testMode
@@ -182,20 +235,7 @@ namespace UniCli.Server.Editor.Handlers
                 filter.assemblyNames = request.assemblies;
             }
 
-            var callbacks = new TestRunnerCallbacks(tcs, request.resultFilter, request.stackTraceLines);
-            api.RegisterCallbacks(callbacks);
-            try
-            {
-                api.Execute(new ExecutionSettings(filter));
-                var response = await tcs.Task.WithCancellation(cancellationToken);
-                if (response.failed > 0)
-                    throw new CommandFailedException($"{response.failed} test(s) failed", response);
-                return response;
-            }
-            finally
-            {
-                api.UnregisterCallbacks(callbacks);
-            }
+            return filter;
         }
     }
 

@@ -32,6 +32,9 @@ namespace UniCli.Server.Editor.Handlers
 
         protected string ClientWorkingDirectory { get; private set; }
 
+        /// <summary>The client's ID for this invocation, the same on every retry. Empty for clients that do not send one.</summary>
+        protected string RequestId { get; private set; }
+
         public CommandInfo GetCommandInfo()
         {
             var handlerType = GetType();
@@ -59,6 +62,7 @@ namespace UniCli.Server.Editor.Handlers
             }
 
             ClientWorkingDirectory = commandRequest.cwd ?? "";
+            RequestId = commandRequest.requestId ?? "";
 
             TRequest typedRequest;
             if (typeof(TRequest) == typeof(Unit))
