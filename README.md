@@ -176,6 +176,15 @@ unicli exec BuildPlayer.Build --locationPathName "Builds/Test.app" --options Dev
 unicli exec BuildPlayer.Compile --target iOS --extraScriptingDefines MY_DEFINE --extraScriptingDefines ANOTHER_DEFINE
 ```
 
+A parameter the command does not declare is rejected before the command runs, so a typo cannot be silently ignored. `--key` flags match names case-insensitively; top-level JSON keys must match exactly, because Unity's `JsonUtility` ignores keys whose case differs. Nested JSON values are not checked.
+
+```bash
+unicli exec GameObject.Find '{"nmae":"Main Camera"}'
+# Unknown parameter 'nmae' for command 'GameObject.Find'.
+#   Available parameters: name, namePattern, tag, layer, requiredComponents, includeInactive, maxResults
+#   Run 'unicli exec GameObject.Find --help' for details.
+```
+
 ### Common options
 
 These options can be combined with any `exec` command:
