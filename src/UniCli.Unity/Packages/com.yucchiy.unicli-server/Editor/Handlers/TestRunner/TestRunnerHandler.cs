@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using UniCli.Protocol;
+using UniCli.Server.Editor.Background;
 using UnityEditor.TestTools.TestRunner.Api;
 using UnityEngine;
 
@@ -132,6 +133,7 @@ namespace UniCli.Server.Editor.Handlers
                 state.Begin(RequestId, request.resultFilter, request.stackTraceLines);
                 var api = ScriptableObject.CreateInstance<TestRunnerApi>();
                 api.Execute(new ExecutionSettings(TestRunnerHelper.CreateFilter(TestMode.PlayMode, request)));
+                AutoTick.Sync();
             }
 
             return await WaitForRunAsync(cancellationToken);
@@ -194,6 +196,7 @@ namespace UniCli.Server.Editor.Handlers
 
             var callbacks = new TestRunnerCallbacks(tcs, request.resultFilter, request.stackTraceLines);
             api.RegisterCallbacks(callbacks);
+            using var keepTicking = AutoTick.KeepTickingForTestRun();
             try
             {
                 api.Execute(new ExecutionSettings(filter));

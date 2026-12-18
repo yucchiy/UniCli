@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using UniCli.Protocol;
+using UniCli.Server.Editor.Background;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using UnityEditorInternal;
+using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace UniCli.Server.Editor.Handlers
@@ -36,6 +39,11 @@ namespace UniCli.Server.Editor.Handlers
                 writer.WriteLine($"Prefab stage: {response.prefabStageAssetPath} dirty={response.prefabStageDirty}");
             else
                 writer.WriteLine("Prefab stage: closed");
+
+            writer.WriteLine($"Application active: {response.isApplicationActive}, Run in background: {response.runInBackground}");
+            writer.WriteLine(response.autoTick
+                ? $"Auto-tick: on ({response.autoTickIntervalMs} ms)"
+                : "Auto-tick: off");
 
             return true;
         }
@@ -80,7 +88,11 @@ namespace UniCli.Server.Editor.Handlers
                 dirtyScenes = dirtyScenes.ToArray(),
                 prefabStageOpen = prefabStageOpen,
                 prefabStageAssetPath = prefabStageOpen ? prefabStage.assetPath ?? "" : "",
-                prefabStageDirty = prefabStageOpen && prefabStage.scene.isDirty
+                prefabStageDirty = prefabStageOpen && prefabStage.scene.isDirty,
+                isApplicationActive = InternalEditorUtility.isApplicationActive,
+                runInBackground = Application.runInBackground,
+                autoTick = AutoTick.IsTicking,
+                autoTickIntervalMs = AutoTick.IsTicking ? AutoTick.EffectiveIntervalMs : 0
             });
         }
     }
@@ -99,5 +111,9 @@ namespace UniCli.Server.Editor.Handlers
         public bool prefabStageOpen;
         public string prefabStageAssetPath;
         public bool prefabStageDirty;
+        public bool isApplicationActive;
+        public bool runInBackground;
+        public bool autoTick;
+        public int autoTickIntervalMs;
     }
 }

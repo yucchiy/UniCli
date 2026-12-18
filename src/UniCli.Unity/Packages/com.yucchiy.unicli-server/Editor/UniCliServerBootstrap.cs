@@ -35,7 +35,6 @@ namespace UniCli.Server.Editor
     {
         private static UniCliServer? _server;
         private static CommandDispatcher? _dispatcher;
-        private static bool _originalRunInBackground;
 
         public static ServiceRegistry Services { get; } = new();
         public static CommandDispatcher? Dispatcher => _dispatcher;
@@ -79,9 +78,6 @@ namespace UniCli.Server.Editor
             if (_server != null)
                 return;
 
-            _originalRunInBackground = Application.runInBackground;
-            Application.runInBackground = true;
-
             var pipeName = ProjectIdentifier.GetPipeName();
             _dispatcher = new CommandDispatcher(Services);
             _server = new UniCliServer(
@@ -107,7 +103,6 @@ namespace UniCli.Server.Editor
             if (_server == null)
                 return;
 
-            Application.runInBackground = _originalRunInBackground;
             _server.Dispose();
             _server = null;
             _dispatcher = null;

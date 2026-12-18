@@ -1,11 +1,14 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using UniCli.Protocol;
+using UniCli.Server.Editor.Background;
 using UnityEditor;
+using UnityEngine;
 
 namespace UniCli.Server.Editor.Handlers
 {
-    public sealed class PlayModeEnterHandler : CommandHandler<Unit, Unit>
+    public sealed class PlayModeEnterHandler : CommandHandler<PlayModeEnterRequest, PlayModeEnterResponse>
     {
         private readonly EditorStateGuard _guard;
 
@@ -15,16 +18,35 @@ namespace UniCli.Server.Editor.Handlers
         }
 
         public override string CommandName => "PlayMode.Enter";
-        public override string Description => "Enter play mode in Unity Editor";
+        public override string Description => "Enter play mode in Unity Editor. runInBackground (default true) turns Application.runInBackground on until play mode exits, so the game keeps running while the Editor is unfocused; the project's value is restored afterwards and never saved or built";
 
-        protected override ValueTask<Unit> ExecuteAsync(Unit request, CancellationToken cancellationToken)
+        protected override ValueTask<PlayModeEnterResponse> ExecuteAsync(PlayModeEnterRequest request, CancellationToken cancellationToken)
         {
             using var scope = _guard.BeginScope(CommandName, GuardCondition.NotCompiling);
             if (EditorUtility.scriptCompilationFailed)
-                throw new CommandFailedException("Script compilation errors detected - fix them before entering play mode", Unit.Value);
+                throw new CommandFailedException("Script compilation errors detected - fix them before entering play mode", new PlayModeEnterResponse());
+
+            var overridden = request.runInBackground && EditorRunInBackground.BeginPlaySession();
             EditorApplication.EnterPlaymode();
-            return new ValueTask<Unit>(Unit.Value);
+            return new ValueTask<PlayModeEnterResponse>(new PlayModeEnterResponse
+            {
+                runInBackground = Application.runInBackground,
+                runInBackgroundOverridden = overridden
+            });
         }
+    }
+
+    [Serializable]
+    public class PlayModeEnterRequest
+    {
+        public bool runInBackground = true;
+    }
+
+    [Serializable]
+    public class PlayModeEnterResponse
+    {
+        public bool runInBackground;
+        public bool runInBackgroundOverridden;
     }
 
     public sealed class PlayModeExitHandler : CommandHandler<Unit, Unit>
