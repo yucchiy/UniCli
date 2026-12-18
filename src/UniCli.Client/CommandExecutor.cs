@@ -248,9 +248,54 @@ internal static class CommandExecutor
         string commandName, string[] args, int timeoutMs = 0, bool json = false,
         bool focusEditor = true)
     {
+        var commandResult = await FindCommandAsync(commandName);
+        if (commandResult.IsError)
+            return CliResult.Error(commandResult.ErrorValue);
+
+        var cmd = commandResult.Match(onSuccess: c => c, onError: _ => null);
+        var fields = cmd?.requestFields ?? Array.Empty<CommandFieldInfo>();
+        var pairs = ArgumentParser.ParseKeyValueArgs(args);
+
+        // An unlisted command is left to the server, which reports it as unknown.
+        if (cmd?.requestFields != null)
+        {
+            var error = RequestParameterValidator.ValidateKeyValueArgs(commandName, pairs.Keys, fields);
+            if (error != null)
+                return CliResult.Error(error);
+        }
+
+        var jsonData = ArgumentParser.BuildJsonFromKeyValues(pairs, fields);
+        return await ExecuteAsync(commandName, jsonData, timeoutMs, json, focusEditor);
+    }
+
+    public static async Task<CliResult> ExecuteWithJsonAsync(
+        string commandName, string data, int timeoutMs = 0, bool json = false,
+        bool focusEditor = true)
+    {
+        // Skip the extra Commands.List round trip when there is nothing to validate.
+        if (RequestParameterValidator.TryGetTopLevelKeys(data, out var keys) && keys.Length > 0)
+        {
+            var commandResult = await FindCommandAsync(commandName);
+            if (commandResult.IsError)
+                return CliResult.Error(commandResult.ErrorValue);
+
+            var fields = commandResult.Match(onSuccess: c => c?.requestFields, onError: _ => null);
+            if (fields != null)
+            {
+                var error = RequestParameterValidator.ValidateJson(commandName, data, fields);
+                if (error != null)
+                    return CliResult.Error(error);
+            }
+        }
+
+        return await ExecuteAsync(commandName, data, timeoutMs, json, focusEditor);
+    }
+
+    private static async Task<Result<CommandInfo?, string>> FindCommandAsync(string commandName)
+    {
         var listResult = await SendAsync("Commands.List", "");
         if (listResult.IsError)
-            return CliResult.Error(listResult.ErrorValue);
+            return Result<CommandInfo?, string>.Error(listResult.ErrorValue);
 
         var listResponse = listResult.Match(
             onSuccess: r =>
@@ -262,20 +307,7 @@ internal static class CommandExecutor
 
         var cmd = listResponse?.commands?.FirstOrDefault(
             c => c.name.Equals(commandName, StringComparison.OrdinalIgnoreCase));
-
-        var fields = cmd?.requestFields ?? Array.Empty<CommandFieldInfo>();
-        var pairs = ArgumentParser.ParseKeyValueArgs(args);
-
-        foreach (var key in pairs.Keys)
-        {
-            if (fields.All(f => !f.name.Equals(key, StringComparison.OrdinalIgnoreCase)))
-            {
-                Console.Error.WriteLine($"Warning: unknown parameter '{key}' for command '{commandName}'");
-            }
-        }
-
-        var jsonData = ArgumentParser.BuildJsonFromKeyValues(pairs, fields);
-        return await ExecuteAsync(commandName, jsonData, timeoutMs, json, focusEditor);
+        return Result<CommandInfo?, string>.Success(cmd);
     }
 
     public static async Task<CliResult> ExecuteAsync(

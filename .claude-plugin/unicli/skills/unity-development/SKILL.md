@@ -91,6 +91,8 @@ Array parameters can be passed by repeating the same flag:
 unicli exec BuildPlayer.Build --locationPathName "Builds/Test.app" --options Development --options ConnectWithProfiler --json
 ```
 
+Parameters the command does not declare fail with `Unknown parameter ...` and the list of available ones. Top-level JSON keys are case-sensitive (`{"Path":...}` fails with a "did you mean 'path'?" hint); `--key` flags are not. Fix the name from the error or `--help` instead of retrying as is.
+
 ### Common options
 
 - `--json` — Output in JSON format (recommended for structured processing)

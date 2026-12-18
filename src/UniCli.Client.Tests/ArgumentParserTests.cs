@@ -286,3 +286,71 @@ public class ArrayTypeHelperTests
     [Fact]
     public void GetElementType_IntArray() => Assert.Equal("int", ArgumentParser.GetArrayElementType("int[]"));
 }
+
+public class RequestParameterValidatorTests
+{
+    private static readonly CommandFieldInfo[] Fields =
+    [
+        new CommandFieldInfo { name = "path", type = "string" },
+        new CommandFieldInfo { name = "dirtyAction", type = "string" },
+    ];
+
+    [Fact]
+    public void KeyValue_KnownKeysInAnyCase_ReturnsNull()
+    {
+        Assert.Null(RequestParameterValidator.ValidateKeyValueArgs("Scene.Open", ["path", "DIRTYACTION"], Fields));
+    }
+
+    [Fact]
+    public void KeyValue_UnknownKey_ReturnsErrorListingAvailableParameters()
+    {
+        var error = RequestParameterValidator.ValidateKeyValueArgs("Scene.Open", ["path", "dirty"], Fields);
+
+        Assert.NotNull(error);
+        Assert.Contains("Unknown parameter '--dirty' for command 'Scene.Open'", error);
+        Assert.Contains("Available parameters: path, dirtyAction", error);
+    }
+
+    [Fact]
+    public void KeyValue_CommandWithoutParameters_SaysSo()
+    {
+        var error = RequestParameterValidator.ValidateKeyValueArgs("Compile", ["foo"], []);
+
+        Assert.NotNull(error);
+        Assert.Contains("This command takes no parameters.", error);
+    }
+
+    [Fact]
+    public void Json_KnownKeys_ReturnsNull()
+    {
+        Assert.Null(RequestParameterValidator.ValidateJson("Scene.Open", """{"path":"a","dirtyAction":"save"}""", Fields));
+    }
+
+    [Fact]
+    public void Json_MultipleUnknownKeys_ListsAll()
+    {
+        var error = RequestParameterValidator.ValidateJson("Scene.Open", """{"path":"a","foo":1,"bar":2}""", Fields);
+
+        Assert.NotNull(error);
+        Assert.Contains("Unknown parameters 'foo', 'bar'", error);
+    }
+
+    [Fact]
+    public void Json_KeyDifferingOnlyInCase_IsRejectedWithSuggestion()
+    {
+        var error = RequestParameterValidator.ValidateJson("Scene.Open", """{"Path":"a"}""", Fields);
+
+        Assert.NotNull(error);
+        Assert.Contains("did you mean 'path'?", error);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{}")]
+    [InlineData("not json")]
+    [InlineData("[1,2]")]
+    public void Json_EmptyOrNonObject_IsLeftToServer(string data)
+    {
+        Assert.Null(RequestParameterValidator.ValidateJson("Scene.Open", data, Fields));
+    }
+}
