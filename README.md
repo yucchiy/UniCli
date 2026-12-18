@@ -213,6 +213,22 @@ unicli exec Editor.SetAutoTick '{"enabled":false}'
 unicli exec PlayMode.Enter '{"runInBackground":false}'
 ```
 
+#### Modal dialogs
+
+A modal dialog (a confirmation from `Menu.Execute`, `EditorUtility.DisplayDialog` in `eval`, a save prompt, ...) blocks the Editor's main thread until someone closes it. UniCli cannot answer dialogs; what it can do depends on the Unity version.
+
+- **Unity 6000.7 or later**: UniCli detects dialogs through `EditorDialogEvents`.
+  - While a dialog is open, every command fails at once with the dialog's title, message, and buttons, except `Editor.Status`, which returns the status captured just before the dialog opened plus `openDialogs`.
+  - When the running command opens the dialog itself, the CLI gets an error right away instead of waiting. The command finishes after the dialog is closed, but its result is not sent.
+- **Older versions**: dialogs cannot be detected, so a command that opens one waits until the dialog is closed (or until `--timeout`). Launch the Editor with the `-automated` command-line argument to avoid many of them: in this mode `EditorUtility.DisplayDialog` and the Editor's own confirmations that check for a human return their default answer without showing anything. File panels are not covered.
+
+```bash
+# macOS example; Unity Hub can also pass extra command-line arguments per project
+/Applications/Unity/Hub/Editor/<version>/Unity.app/Contents/MacOS/Unity -projectPath <project> -automated
+```
+
+`unicli exec Editor.Status` reports `automated` (whether the Editor runs in that mode) and `openDialogs`.
+
 ### Examples
 
 ```bash
@@ -505,7 +521,7 @@ The following commands are built in. Run `unicli commands` to see this list from
 | Command | Description |
 |---|---|
 | `Compile` | Compile scripts and return results |
-| `Editor.Status` | Get EditorApplication, EditorSceneManager, SceneManager, and PrefabStageUtility status, plus focus, Run In Background, and auto-tick state |
+| `Editor.Status` | Get EditorApplication, EditorSceneManager, SceneManager, and PrefabStageUtility status, plus focus, Run In Background, auto-tick, `-automated`, and open modal dialogs |
 | `Editor.SetAutoTick` | Keep the Editor ticking while it is in the background (opt-in, lasts until the Editor quits) |
 | `Eval` | Compile and execute C# code dynamically |
 
